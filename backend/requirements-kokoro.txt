@@ -1,0 +1,7 @@
+# Optional Lightweight TTS Engine: Kokoro v1.0 ONNX (Apache 2.0 / MIT)
+# Compatible with Python 3.11 and core requirements.txt (numpy>=2.0.2).
+# Model weights (~337 MB FP32, ~196 MB FP16, or ~115 MB INT8) are downloaded separately with user consent.
+kokoro-onnx==0.6.1
+espeakng-loader>=0.2.4
+phonemizer>=3.4.0
+onnxruntime>=1.20.1

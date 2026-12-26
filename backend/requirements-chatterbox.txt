@@ -1,0 +1,6 @@
+# Optional Isolated TTS Engine: Chatterbox Multilingual V3 / Hindi (MIT)
+# WARNING: MUST be installed in a SEPARATE venv (backend/.venv-chatterbox) on Python 3.11!
+# Reason: chatterbox-tts==0.1.7 pins numpy<2.0.0 on Python <3.13, which conflicts with kokoro-onnx (numpy>=2.0.2).
+# Disk requirement: ~5-7 GB for PyTorch + deps, plus ~3.06 GB (Hindi-only) to ~5.06 GB (Hindi + 23-lang V3) weights.
+# VRAM requirement: FP32 needs ~6-8 GB VRAM (GTX 1650 4 GB will OOM in FP32). Use FP16 carefully or CPU fallback.
+chatterbox-tts==0.1.7

@@ -1,0 +1,305 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: light dark;
+
+  /* Core DESIGN.md editorial light tokens (default) */
+  --bg-canvas-light: #ffffff;
+  --bg-surface-light: #ffffff;
+  --bg-elevated-light: #f7f8fc;
+  --border-light: rgba(0, 0, 0, 0.14);
+  --border-strong-light: #000000;
+  --ink-primary-light: #000000;
+  --ink-secondary-light: #666666;
+  --action-light: #3b5bff;
+  --action-deep-light: #2a3fcc;
+  --action-soft-light: #eef1ff;
+  --cta-bg-light: #ffe600;
+  --cta-ink-light: #000000;
+  --cta-border-light: #000000;
+  --err-bg-light: #fef2f2;
+  --err-border-light: #b91c1c;
+  --err-ink-light: #991b1b;
+
+  /* Optional dark mode (only if user selects Dark in Settings) */
+  --bg-canvas-dark: #0a0e17;
+  --bg-surface-dark: #111827;
+  --bg-elevated-dark: #172033;
+  --border-dark: rgba(148, 163, 184, 0.22);
+  --border-strong-dark: rgba(241, 245, 249, 0.35);
+  --ink-primary-dark: #f1f5f9;
+  --ink-secondary-dark: #94a3b8;
+  --action-dark: #6b85ff;
+  --action-deep-dark: #2a3fcc;
+  --action-soft-dark: rgba(59, 91, 255, 0.2);
+  --cta-bg-dark: #ffe600;
+  --cta-ink-dark: #000000;
+  --cta-border-dark: #ffe600;
+  --err-bg-dark: rgba(239, 68, 68, 0.14);
+  --err-border-dark: rgba(239, 68, 68, 0.45);
+  --err-ink-dark: #fca5a5;
+
+  --bg-canvas: light-dark(var(--bg-canvas-light), var(--bg-canvas-dark));
+  --bg-surface: light-dark(var(--bg-surface-light), var(--bg-surface-dark));
+  --bg-elevated: light-dark(var(--bg-elevated-light), var(--bg-elevated-dark));
+  --border-subtle: light-dark(var(--border-light), var(--border-dark));
+  --border-strong: light-dark(var(--border-strong-light), var(--border-strong-dark));
+  --ink-primary: light-dark(var(--ink-primary-light), var(--ink-primary-dark));
+  --ink-secondary: light-dark(var(--ink-secondary-light), var(--ink-secondary-dark));
+  --accent: light-dark(var(--action-light), var(--action-dark));
+  --accent-deep: light-dark(var(--action-deep-light), var(--action-deep-dark));
+  --accent-ink: #ffffff;
+  --accent-soft: light-dark(var(--action-soft-light), var(--action-soft-dark));
+  --brand-secondary: light-dark(var(--action-deep-light), var(--action-dark));
+  --cta-bg: light-dark(var(--cta-bg-light), var(--cta-bg-dark));
+  --cta-ink: light-dark(var(--cta-ink-light), var(--cta-ink-dark));
+  --cta-border: light-dark(var(--cta-border-light), var(--cta-border-dark));
+  --err-bg: light-dark(var(--err-bg-light), var(--err-bg-dark));
+  --err-border: light-dark(var(--err-border-light), var(--err-border-dark));
+  --err-ink: light-dark(var(--err-ink-light), var(--err-ink-dark));
+
+  --scrollbar-track: light-dark(#f5f5f5, #0f172a);
+  --scrollbar-thumb: light-dark(#bdbdbd, #475569);
+
+  accent-color: var(--accent);
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+
+:root:has(> head > meta[name="color-scheme"][content="dark"]) {
+  color-scheme: dark;
+}
+
+:root:has(> head > meta[name="color-scheme"][content="light"]) {
+  color-scheme: light;
+}
+
+@supports not (color: light-dark(white, black)) {
+  :root {
+    --bg-canvas: var(--bg-canvas-light);
+    --bg-surface: var(--bg-surface-light);
+    --bg-elevated: var(--bg-elevated-light);
+    --border-subtle: var(--border-light);
+    --border-strong: var(--border-strong-light);
+    --ink-primary: var(--ink-primary-light);
+    --ink-secondary: var(--ink-secondary-light);
+    --accent: var(--action-light);
+    --accent-deep: var(--action-deep-light);
+    --accent-soft: var(--action-soft-light);
+    --brand-secondary: var(--action-deep-light);
+    --cta-bg: var(--cta-bg-light);
+    --cta-ink: var(--cta-ink-light);
+    --cta-border: var(--cta-border-light);
+    --err-bg: var(--err-bg-light);
+    --err-border: var(--err-border-light);
+    --err-ink: var(--err-ink-light);
+  }
+}
+
+@supports not (scrollbar-color: auto) {
+  * {
+    scrollbar-width: auto;
+  }
+  *::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  *::-webkit-scrollbar-track {
+    background: var(--scrollbar-track);
+  }
+  *::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+  }
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  background-color: var(--bg-canvas);
+  color: var(--ink-primary);
+  font-family: "Inter", "Noto Sans Devanagari", "Roboto", "Segoe UI", system-ui, -apple-system, sans-serif;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: clip;
+}
+
+.font-display {
+  font-family: "Fraunces", "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+  letter-spacing: -0.02em;
+}
+
+.font-mono {
+  font-family: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Crisp DESIGN.md cards: flat white ground, 1px subtle border, 0.5rem radius */
+.surface-card {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 0.5rem;
+}
+
+.elevated-card {
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: 0.375rem;
+}
+
+/* Sharp zero-radius yellow stamp CTA button per DESIGN.md */
+.btn-cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  border-radius: 0;
+  border: 1px solid var(--cta-border);
+  background-color: var(--cta-bg);
+  color: var(--cta-ink);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  min-height: 2.5rem;
+  padding: 0.55rem 1.15rem;
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+.btn-cta:hover:not(:disabled) {
+  background-color: #f2d900;
+}
+.btn-cta:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.btn-cta:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* Sharp rectangular secondary ink-bordered button */
+.btn-outline {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  border-radius: 0;
+  border: 1px solid var(--border-strong);
+  background-color: var(--bg-surface);
+  color: var(--ink-primary);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  min-height: 2.5rem;
+  padding: 0.55rem 1rem;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.btn-outline:hover:not(:disabled) {
+  background-color: var(--ink-primary);
+  color: var(--bg-surface);
+}
+.btn-outline:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.btn-danger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  border-radius: 0;
+  border: 1px solid var(--err-border);
+  background-color: var(--err-bg);
+  color: var(--err-ink);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  min-height: 2.5rem;
+  padding: 0.55rem 1rem;
+  cursor: pointer;
+}
+.btn-danger:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.badge-flat {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  border-radius: 0;
+  padding: 0.2rem 0.55rem;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  flex-shrink: 0;
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-elevated);
+  color: var(--ink-secondary);
+}
+
+.alert-error {
+  border: 1px solid var(--err-border);
+  background-color: var(--err-bg);
+  color: var(--err-ink);
+  border-radius: 0;
+  padding: 0.65rem 0.9rem;
+  font-size: 0.75rem;
+}
+
+.alert-info {
+  border: 1px solid var(--accent);
+  background-color: var(--accent-soft);
+  color: var(--brand-secondary);
+  border-radius: 0;
+  padding: 0.65rem 0.9rem;
+  font-size: 0.75rem;
+}
+
+/* Native flat inputs & selects with clean arrow clearance */
+input[type="text"],
+input[type="password"],
+input[type="search"],
+select,
+textarea {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 0;
+  color: var(--ink-primary);
+}
+input[type="text"]:focus,
+input[type="password"]:focus,
+input[type="search"]:focus,
+select:focus,
+textarea:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+select {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 2.2rem !important;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23000000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.6rem center;
+  background-size: 0.85rem;
+}
+:root:has(> head > meta[name="color-scheme"][content="dark"]) select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23f1f5f9' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+}
+select:disabled,
+input:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}

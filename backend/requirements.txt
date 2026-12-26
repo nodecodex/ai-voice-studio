@@ -1,0 +1,14 @@
+# AI Voice Studio — Core Backend Dependencies (Phase 2)
+# Lightweight API, SQLite ORM, validation, audio metadata, and test dependencies.
+# Does NOT install PyTorch or download AI model weights.
+fastapi>=0.115.0,<1.0.0
+uvicorn[standard]>=0.32.0,<1.0.0
+pydantic>=2.9.0,<3.0.0
+pydantic-settings>=2.6.0,<3.0.0
+sqlalchemy>=2.0.35,<3.0.0
+python-multipart>=0.0.12,<1.0.0
+psutil>=6.0.0,<8.0.0
+numpy>=2.0.2,<3.0.0
+soundfile>=0.12.1,<1.0.0
+httpx>=0.27.0,<1.0.0
+pytest>=8.3.0,<9.0.0

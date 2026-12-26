@@ -1,0 +1,47 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+backend/.venv/
+backend/.venv-chatterbox/
+.venv/
+
+# Node / Next.js / Vite / Tauri
+node_modules/
+frontend/.next/
+frontend/out/
+frontend/tsconfig.tsbuildinfo
+desktop/dist/
+src-tauri/target/
+src-tauri/gen/
+.pnpm-store/
+
+# Environment & secrets
+.env
+.env.local
+.env.*.local
+
+# Local runtime data & downloaded AI models
+models/downloaded-models/*
+!models/downloaded-models/.gitkeep
+backend/storage/projects/*
+!backend/storage/projects/.gitkeep
+backend/storage/voices/*
+!backend/storage/voices/.gitkeep
+backend/storage/outputs/*
+!backend/storage/outputs/.gitkeep
+backend/storage/*.db
+backend/storage/*.db-shm
+backend/storage/*.db-wal
+backend/storage/*.log
+*.pid
+
+# Logs & OS files
+logs/
+*.log
+.DS_Store
+Thumbs.db
