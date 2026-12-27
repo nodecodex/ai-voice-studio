@@ -166,6 +166,7 @@ class STTEngineAdapter(ABC):
         language: str = "auto",
         custom_vocabulary: list[str] | None = None,
         vad_filter: bool = True,
+        is_partial: bool = False,
     ) -> TranscriptionResult:
         ...
 

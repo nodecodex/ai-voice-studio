@@ -53,7 +53,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const backendOnline = healthQuery.isSuccess;
 
   const sidebarContent = (
-    <div className="flex h-full flex-col bg-[#FFFFFF]">
+    <div className="flex h-full min-h-0 flex-col bg-[#FFFFFF]">
       {/* Brand header */}
       <div className="flex items-center justify-between px-5 py-5 border-b border-black/12">
         <Link href="/" className="flex items-center gap-2.5" onClick={() => setMobileOpen(false)}>
@@ -129,9 +129,9 @@ export function AppShell({ children }: { children: ReactNode }) {
   );
 
   return (
-    <div className="min-h-screen flex bg-[#FFFFFF] text-[#000000]">
-      {/* Desktop fixed sidebar (pinned while right content scrolls) */}
-      <aside className="hidden lg:block lg:fixed lg:inset-y-0 lg:left-0 lg:z-40 w-60 shrink-0 border-r border-black/15 bg-[#FFFFFF] h-dvh">
+    <div className="min-h-screen flex bg-[#FFFFFF] text-[#000000] lg:h-dvh lg:overflow-hidden">
+      {/* Desktop fixed full-height sidebar (never scrolls) */}
+      <aside className="hidden lg:flex lg:flex-col lg:w-60 lg:h-full shrink-0 border-r border-black/15 bg-[#FFFFFF]">
         {sidebarContent}
       </aside>
 
@@ -150,7 +150,10 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
       ) : null}
 
-      <div className="flex-1 min-w-0 flex flex-col lg:pl-60">
+      <div
+        data-app-scroll-pane="true"
+        className="flex-1 min-w-0 flex flex-col lg:h-full lg:overflow-y-auto lg:overscroll-contain"
+      >
         {/* Compact mobile/tablet top header */}
         <header className="lg:hidden sticky top-0 z-30 flex items-center justify-between border-b border-black/15 bg-[#FFFFFF] px-4 h-14">
           <button

@@ -22,6 +22,7 @@ export function WaveformPlayer({
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [peaks, setPeaks] = useState<number[]>([]);
+  const [canvasWidth, setCanvasWidth] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
@@ -49,7 +50,7 @@ export function WaveformPlayer({
 
         setDuration(decoded.duration);
         const channel = decoded.getChannelData(0);
-        const barCount = compact ? 52 : 92;
+        const barCount = 140;
         const blockSize = Math.max(1, Math.floor(channel.length / barCount));
         const nextPeaks: number[] = [];
         for (let i = 0; i < barCount; i++) {
@@ -75,7 +76,18 @@ export function WaveformPlayer({
     return () => {
       cancelled = true;
     };
-  }, [src, compact]);
+  }, [src]);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver((entries) => {
+      const w = Math.round(entries[0]?.contentRect.width ?? 0);
+      if (w > 0) setCanvasWidth(w);
+    });
+    ro.observe(canvas);
+    return () => ro.disconnect();
+  }, [decodeError]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -85,7 +97,7 @@ export function WaveformPlayer({
 
     const dpr = window.devicePixelRatio || 1;
     const rect = canvas.getBoundingClientRect();
-    const width = Math.max(100, rect.width);
+    const width = Math.max(100, canvasWidth || rect.width);
     const height = Math.max(28, rect.height);
     if (canvas.width !== Math.round(width * dpr) || canvas.height !== Math.round(height * dpr)) {
       canvas.width = Math.round(width * dpr);
@@ -96,20 +108,28 @@ export function WaveformPlayer({
     ctx.clearRect(0, 0, width, height);
 
     const progress = duration > 0 ? Math.min(1, currentTime / duration) : 0;
-    const gap = 2;
-    const barWidth = Math.max(2, (width - gap * (peaks.length - 1)) / peaks.length);
+    const barWidth = compact ? 2.5 : 3;
+    const gap = compact ? 2.5 : 2.5;
+    const count = Math.max(16, Math.floor((width + gap) / (barWidth + gap)));
+    const totalW = count * barWidth + (count - 1) * gap;
+    const startX = Math.max(0, (width - totalW) / 2);
     const midY = height / 2;
 
-    peaks.forEach((amp, i) => {
-      const x = i * (barWidth + gap);
+    for (let i = 0; i < count; i++) {
+      const srcIdx = Math.min(
+        peaks.length - 1,
+        Math.floor((i / count) * peaks.length)
+      );
+      const amp = peaks[srcIdx] ?? 0.08;
+      const x = startX + i * (barWidth + gap);
       const barH = Math.max(3, amp * (height - 6));
-      const played = i / peaks.length <= progress;
+      const played = progress > 0 && i / count <= progress;
       ctx.fillStyle = played ? "#3B5BFF" : "#D4D9E6";
       ctx.beginPath();
       ctx.roundRect(x, midY - barH / 2, barWidth, barH, 1);
       ctx.fill();
-    });
-  }, [peaks, currentTime, duration]);
+    }
+  }, [peaks, currentTime, duration, compact, canvasWidth]);
 
   const togglePlay = () => {
     const el = audioRef.current;

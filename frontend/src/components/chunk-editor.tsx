@@ -173,7 +173,7 @@ export function ChunkEditor({ job, defaultSilenceMs, onError, onNotice }: ChunkE
               step={50}
               value={silenceMs}
               onChange={(e) => setSilenceMs(Math.max(0, Math.min(3000, Number(e.target.value) || 0)))}
-              className="w-16 h-9 rounded-none border border-black/25 bg-[#FFFFFF] px-1.5 text-xs font-mono-num text-[#000000]"
+              className="w-20 h-9 rounded-none border border-black/25 bg-[#FFFFFF] px-2.5 text-xs font-mono-num text-[#000000]"
             />
             <span>ms</span>
           </label>

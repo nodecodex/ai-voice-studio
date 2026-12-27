@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import logging
+import os
 import threading
 import time
 from pathlib import Path
@@ -20,12 +21,9 @@ from app.stt.base import (
     TranscriptSegment,
     TranscriptionResult,
 )
+from app.stt.hinglish import devanagari_to_hinglish
 
 logger = logging.getLogger(__name__)
-
-_DEFAULT_HINGLISH_PROMPT = (
-    "नमस्ते दोस्तों, mixed Hindi and English words like Next.js, Python, FastAPI, API, React, TypeScript, SQLite, FFmpeg."
-)
 
 
 class FasterWhisperAdapter(STTEngineAdapter):
@@ -168,20 +166,23 @@ class FasterWhisperAdapter(STTEngineAdapter):
             from faster_whisper import WhisperModel  # type: ignore
 
             model_path = str(self._model_dir(model_id))
+            cpu_threads = min(8, max(4, (os.cpu_count() or 4) // 2))
             last_err: Exception | None = None
             for device, compute_type in self._choose_device_candidates():
                 try:
                     t0 = time.perf_counter()
                     logger.info(
                         "Loading faster-whisper model",
-                        extra={"model_id": model_id, "device": device, "compute_type": compute_type},
+                        extra={"model_id": model_id, "device": device, "compute_type": compute_type, "cpu_threads": cpu_threads},
                     )
-                    self._model = WhisperModel(
-                        model_path,
-                        device=device,
-                        compute_type=compute_type,
-                        local_files_only=True,
-                    )
+                    kwargs: dict[str, Any] = {
+                        "device": device,
+                        "compute_type": compute_type,
+                        "local_files_only": True,
+                    }
+                    if device == "cpu":
+                        kwargs["cpu_threads"] = cpu_threads
+                    self._model = WhisperModel(model_path, **kwargs)
                     self._loaded_model_id = model_id
                     self._device_used = device
                     self._compute_type = compute_type
@@ -201,18 +202,53 @@ class FasterWhisperAdapter(STTEngineAdapter):
 
     @staticmethod
     def _build_initial_prompt(language: str, custom_vocabulary: list[str] | None) -> str | None:
-        parts: list[str] = []
-        if language == "hinglish":
-            parts.append(_DEFAULT_HINGLISH_PROMPT)
-        if custom_vocabulary:
-            clean_vocab = [w.strip() for w in custom_vocabulary if w.strip()][:50]
-            if clean_vocab:
-                # For pure Hindi, avoid English filler prose that can push small models into Latin/Urdu script drift.
-                if language == "hi":
-                    parts.append(" ".join(clean_vocab))
-                else:
-                    parts.append("English words like " + ", ".join(clean_vocab) + ".")
-        return " ".join(parts) if parts else None
+        # Never embed prose templates like "English words like ..." because Whisper small
+        # can leak prompt prose directly into transcripts. Pass only clean vocab tokens.
+        if not custom_vocabulary:
+            return None
+        clean_vocab = [w.strip() for w in custom_vocabulary if w.strip()][:25]
+        if not clean_vocab:
+            return None
+        if language == "hi":
+            return " ".join(clean_vocab)
+        return ", ".join(clean_vocab)
+
+    def _detect_hi_or_en(self, audio_input: Any, *, mode: str) -> tuple[str, float]:
+        """Classify spoken audio strictly between 'en' and 'hi' (folding 'ur' into 'hi').
+
+        Prevents Whisper auto-detect from drifting into Urdu (ur), Spanish (es), Arabic, etc.
+        """
+        assert self._model is not None
+        probe_audio = audio_input
+        if isinstance(audio_input, (Path, str)):
+            try:
+                from faster_whisper.audio import decode_audio  # type: ignore
+
+                probe_audio = decode_audio(str(audio_input), sampling_rate=16000)
+            except Exception as exc:
+                logger.warning("Failed decoding audio for language detection", extra={"error": str(exc)})
+                return ("hi", 0.5)
+        try:
+            _lang, _prob, all_probs = self._model.detect_language(probe_audio)
+            scores = {code: float(p) for code, p in all_probs}
+        except Exception as exc:
+            logger.warning("Language detection failed; defaulting to hi", extra={"error": str(exc)})
+            return ("hi", 0.5)
+
+        en_score = scores.get("en", 0.0)
+        hi_score = scores.get("hi", 0.0) + scores.get("ur", 0.0)
+
+        if mode == "hinglish":
+            # Keep clearly pure English utterances in English while decoding Hindi/mixed with 'hi'
+            # so Urdu/Spanish drift and English auto-translation of Hindi cannot occur.
+            if en_score >= 0.85 and hi_score < 0.12:
+                return ("en", en_score)
+            return ("hi", hi_score)
+
+        # mode == "auto": English -> English; Hindi/Hinglish/Urdu-confused -> Hindi->Hinglish
+        if en_score >= 0.55 and en_score >= hi_score:
+            return ("en", en_score)
+        return ("hi", hi_score)
 
     def transcribe_audio(
         self,
@@ -222,55 +258,71 @@ class FasterWhisperAdapter(STTEngineAdapter):
         language: str = "auto",
         custom_vocabulary: list[str] | None = None,
         vad_filter: bool = True,
+        is_partial: bool = False,
     ) -> TranscriptionResult:
         self.load_model(model_id)
         assert self._model is not None
 
-        lang_arg: str | None
-        if language in {"auto", "hinglish", ""}:
-            lang_arg = None
-        elif language in {"hi", "en"}:
-            lang_arg = language
-        else:
-            lang_arg = None
-
-        initial_prompt = self._build_initial_prompt(language, custom_vocabulary)
         audio_input: Any = str(audio) if isinstance(audio, Path) else np.asarray(audio, dtype=np.float32)
-
-        def _run_once() -> tuple[list[TranscriptSegment], list[str], Any]:
-            assert self._model is not None
-            segments_iter, info_obj = self._model.transcribe(
-                audio_input,
-                language=lang_arg,
-                task="transcribe",
-                beam_size=2 if self._device_used == "cpu" else 3,
-                temperature=0.0,
-                repetition_penalty=1.1,
-                no_repeat_ngram_size=3,
-                vad_filter=vad_filter,
-                initial_prompt=initial_prompt,
-                condition_on_previous_text=False,
-            )
-            segs: list[TranscriptSegment] = []
-            parts: list[str] = []
-            for seg in segments_iter:
-                seg_text = (seg.text or "").strip()
-                if not seg_text:
-                    continue
-                segs.append(
-                    TranscriptSegment(
-                        start_sec=round(float(seg.start), 3),
-                        end_sec=round(float(seg.end), 3),
-                        text=seg_text,
-                        avg_logprob=round(float(seg.avg_logprob), 3) if seg.avg_logprob is not None else None,
-                        no_speech_prob=round(float(seg.no_speech_prob), 3) if seg.no_speech_prob is not None else None,
-                    )
-                )
-                parts.append(seg_text)
-            return segs, parts, info_obj
 
         t0 = time.perf_counter()
         with self._lock:
+            romanize_to_hinglish = False
+            detected_prob: float | None = None
+            if language == "en":
+                lang_arg = "en"
+            elif language == "hi":
+                lang_arg = "hi"
+            elif language == "hinglish":
+                lang_arg, detected_prob = self._detect_hi_or_en(audio_input, mode="hinglish")
+                romanize_to_hinglish = lang_arg == "hi"
+            else:
+                # auto: classify strictly between English and Hindi/Hinglish (never Urdu/Spanish)
+                lang_arg, detected_prob = self._detect_hi_or_en(audio_input, mode="auto")
+                romanize_to_hinglish = lang_arg == "hi"
+
+            initial_prompt = self._build_initial_prompt(lang_arg, custom_vocabulary)
+
+            def _run_once() -> tuple[list[TranscriptSegment], list[str], Any]:
+                assert self._model is not None
+                beam = 1 if is_partial else (3 if self._device_used == "cpu" else 4)
+                # Keep repetition guard on Hindi/Hinglish to prevent 'एएएए...' loops on English words.
+                rep_penalty = 1.1 if (lang_arg == "hi" or not is_partial) else 1.0
+                no_rep_ngram = 3 if (lang_arg == "hi" or not is_partial) else 0
+                segments_iter, info_obj = self._model.transcribe(
+                    audio_input,
+                    language=lang_arg,
+                    task="transcribe",
+                    beam_size=beam,
+                    best_of=1 if is_partial else beam,
+                    temperature=0.0,
+                    repetition_penalty=rep_penalty,
+                    no_repeat_ngram_size=no_rep_ngram,
+                    without_timestamps=True,
+                    vad_filter=vad_filter,
+                    initial_prompt=initial_prompt,
+                    condition_on_previous_text=False,
+                )
+                segs: list[TranscriptSegment] = []
+                parts: list[str] = []
+                for seg in segments_iter:
+                    seg_text = (seg.text or "").strip()
+                    if not seg_text:
+                        continue
+                    if romanize_to_hinglish:
+                        seg_text = devanagari_to_hinglish(seg_text)
+                    segs.append(
+                        TranscriptSegment(
+                            start_sec=round(float(seg.start), 3),
+                            end_sec=round(float(seg.end), 3),
+                            text=seg_text,
+                            avg_logprob=round(float(seg.avg_logprob), 3) if seg.avg_logprob is not None else None,
+                            no_speech_prob=round(float(seg.no_speech_prob), 3) if seg.no_speech_prob is not None else None,
+                        )
+                    )
+                    parts.append(seg_text)
+                return segs, parts, info_obj
+
             try:
                 parsed_segments, text_parts, info = _run_once()
             except RuntimeError as exc:
@@ -298,14 +350,20 @@ class FasterWhisperAdapter(STTEngineAdapter):
                     raise
 
         inference_ms = round((time.perf_counter() - t0) * 1000, 1)
-        return TranscriptionResult(
-            text=" ".join(text_parts).strip(),
-            language=getattr(info, "language", None),
-            language_probability=(
+        reported_lang = "hinglish" if romanize_to_hinglish else lang_arg
+        reported_prob = (
+            round(detected_prob, 3)
+            if detected_prob is not None
+            else (
                 round(float(info.language_probability), 3)
                 if getattr(info, "language_probability", None) is not None
                 else None
-            ),
+            )
+        )
+        return TranscriptionResult(
+            text=" ".join(text_parts).strip(),
+            language=reported_lang,
+            language_probability=reported_prob,
             duration_sec=round(float(getattr(info, "duration", 0.0) or 0.0), 3),
             inference_ms=inference_ms,
             model_id=model_id,

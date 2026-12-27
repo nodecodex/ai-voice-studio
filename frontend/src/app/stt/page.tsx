@@ -81,10 +81,15 @@ export default function STTPage() {
   const [enhancedText, setEnhancedText] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<"raw" | "enhanced">("raw");
   const [rms, setRms] = useState(0);
+  const [isSpeaking, setIsSpeaking] = useState(false);
+  const [activeDeviceName, setActiveDeviceName] = useState<string | null>(null);
+  const [activeCompute, setActiveCompute] = useState<string | null>(null);
   const [durationSec, setDurationSec] = useState(0);
   const [lastLatencyMs, setLastLatencyMs] = useState<number | null>(null);
   const [notice, setNotice] = useState<{ tone: "success" | "error"; text: string } | null>(null);
   const [editingHistoryId, setEditingHistoryId] = useState<string | null>(null);
+  const deviceNameRef = useRef<string | null>(null);
+  const completedCleanlyRef = useRef(false);
 
   useEffect(() => {
     if (settingsLoaded || !settingsQ.data) return;
@@ -127,6 +132,10 @@ export default function STTPage() {
     setViewMode("raw");
     setDurationSec(0);
     setRms(0);
+    setIsSpeaking(false);
+    setActiveDeviceName(null);
+    deviceNameRef.current = null;
+    completedCleanlyRef.current = false;
     setState("processing");
 
     try {
@@ -141,6 +150,7 @@ export default function STTPage() {
             language: settings.language,
             source: "server_mic",
             device_index: settings.input_device_index,
+            mic_sensitivity: settings.mic_sensitivity,
             vad_threshold: settings.vad_threshold,
             silence_ms: settings.silence_ms,
             partial_interval_ms: settings.partial_interval_ms,
@@ -160,13 +170,27 @@ export default function STTPage() {
         if (mtype === "state") {
           const next = String(msg.state || "idle") as DictationState;
           setState(next);
+          if (typeof msg.device_name === "string" && msg.device_name) {
+            deviceNameRef.current = msg.device_name;
+            setActiveDeviceName(msg.device_name);
+          }
+          if (typeof msg.device_used === "string" && msg.device_used) {
+            const ct = typeof msg.compute_type === "string" ? ` ${msg.compute_type}` : "";
+            setActiveCompute(`${msg.device_used.toUpperCase()}${ct}`);
+          }
           if (msg.cancelled) {
+            completedCleanlyRef.current = true;
             setPartialText("");
+            setIsSpeaking(false);
             setNotice({ tone: "success", text: "Recording cancelled." });
+          }
+          if (next === "idle" || next === "completed") {
+            setIsSpeaking(false);
           }
         } else if (mtype === "level") {
           setRms(Number(msg.rms || 0));
           setDurationSec(Number(msg.duration_sec || 0));
+          setIsSpeaking(Boolean(msg.is_speaking));
         } else if (mtype === "partial") {
           setPartialText(String(msg.text || ""));
           if (typeof msg.inference_ms === "number") setLastLatencyMs(msg.inference_ms);
@@ -175,9 +199,22 @@ export default function STTPage() {
           setCommittedText(String(msg.full_text || msg.text || ""));
           if (typeof msg.inference_ms === "number") setLastLatencyMs(msg.inference_ms);
         } else if (mtype === "complete") {
+          completedCleanlyRef.current = true;
           const finalRaw = String(msg.full_text || "").trim();
           setPartialText("");
-          if (finalRaw) setCommittedText(finalRaw);
+          setIsSpeaking(false);
+          if (finalRaw) {
+            setCommittedText(finalRaw);
+            setNotice({
+              tone: "success",
+              text: `Dictation complete via ${deviceNameRef.current || "microphone"}.`,
+            });
+          } else {
+            setNotice({
+              tone: "error",
+              text: `No speech detected on ${deviceNameRef.current || "the selected microphone"}. Verify the mic is unmuted in Windows Sound Settings, pick another Microphone Input, or lower VAD Sensitivity in Settings.`,
+            });
+          }
           const metrics = msg.metrics as Record<string, unknown> | undefined;
           if (metrics && typeof metrics.last_final_latency_ms === "number") {
             setLastLatencyMs(metrics.last_final_latency_ms);
@@ -204,14 +241,18 @@ export default function STTPage() {
           ws.close();
           wsRef.current = null;
         } else if (mtype === "error") {
+          completedCleanlyRef.current = true;
           setState("error");
+          setIsSpeaking(false);
           setNotice({ tone: "error", text: String(msg.message || "Transcription error.") });
           setRms(0);
         }
       };
 
       ws.onerror = () => {
+        completedCleanlyRef.current = true;
         setState("error");
+        setIsSpeaking(false);
         setNotice({
           tone: "error",
           text: "Could not connect to STT WebSocket on ws://127.0.0.1:8000/api/stt/ws. Check that the backend is running.",
@@ -220,6 +261,15 @@ export default function STTPage() {
 
       ws.onclose = () => {
         wsRef.current = null;
+        setIsSpeaking(false);
+        if (!completedCleanlyRef.current) {
+          setState("error");
+          setRms(0);
+          setNotice({
+            tone: "error",
+            text: "STT WebSocket disconnected before completion. Please try recording again.",
+          });
+        }
       };
     } catch (err) {
       setState("error");
@@ -457,6 +507,11 @@ export default function STTPage() {
                     {lastLatencyMs !== null ? (
                       <span className="font-mono-num text-[11px] text-[#666666]">
                         Last infer: {(lastLatencyMs / 1000).toFixed(2)}s
+                        {activeCompute ? ` · ${activeCompute}` : ""}
+                      </span>
+                    ) : activeCompute ? (
+                      <span className="font-mono-num text-[11px] text-[#666666]">
+                        {activeCompute}
                       </span>
                     ) : null}
                   </div>
@@ -512,12 +567,16 @@ export default function STTPage() {
                 {/* Audio Input Level Meter */}
                 <div className="space-y-1">
                   <div className="flex justify-between text-[11px] uppercase tracking-[0.04em] text-[#666666]">
-                    <span>Audio Input Level</span>
+                    <span>
+                      Audio Input Level
+                      {activeDeviceName && isActive ? ` · ${activeDeviceName}` : ""}
+                      {isActive ? (isSpeaking ? " · Speaking" : " · Silence") : ""}
+                    </span>
                     <span className="font-mono-num">{levelPct}%</span>
                   </div>
                   <div className="h-2.5 w-full border border-[#000000] bg-[#FFFFFF] overflow-hidden">
                     <div
-                      className="h-full bg-[#3B5BFF] transition-all duration-75"
+                      className="h-full bg-[#3B5BFF] transition-[width] duration-75"
                       style={{ width: `${levelPct}%` }}
                     />
                   </div>
@@ -658,7 +717,12 @@ export default function STTPage() {
                     ))}
                   </select>
                   {selectedModel ? (
-                    <p className="text-[11px] text-[#666666] leading-snug">{selectedModel.notes}</p>
+                    <p className="text-[11px] text-[#666666] leading-snug">
+                      {selectedModel.notes}
+                      {selectedModel.id === "small"
+                        ? " Note: on CPU int8 without CUDA 12 DLLs, live previews run ~1–2s; for stronger Hinglish accuracy, download medium (~1.46 GB)."
+                        : ""}
+                    </p>
                   ) : null}
                 </div>
 
@@ -672,11 +736,14 @@ export default function STTPage() {
                     onChange={(e) => setSettings({ ...settings, language: e.target.value as STTLanguage })}
                     className="w-full h-10 rounded-none border border-black/25 bg-[#FFFFFF] px-3 text-sm"
                   >
-                    <option value="auto">Auto Detect</option>
-                    <option value="hinglish">Hinglish / Mixed</option>
-                    <option value="hi">Hindi</option>
-                    <option value="en">English</option>
+                    <option value="auto">Auto Detect (English / Hinglish)</option>
+                    <option value="hinglish">Hinglish (Roman Hindi + EN)</option>
+                    <option value="hi">Hindi (Devanagari)</option>
+                    <option value="en">English only</option>
                   </select>
+                  <p className="text-[11px] text-[#666666] leading-snug">
+                    Urdu/other scripts blocked. Auto outputs English or Roman Hinglish; pick Hindi for Devanagari.
+                  </p>
                 </div>
 
                 <div className="space-y-1.5">
@@ -697,7 +764,7 @@ export default function STTPage() {
                     <option value="">System Default Microphone</option>
                     {(devicesQ.data ?? []).map((d) => (
                       <option key={d.index} value={d.index}>
-                        [{d.index}] {d.name}
+                        [{d.index}] {d.name}{d.is_default ? " [Default]" : ""}
                       </option>
                     ))}
                   </select>

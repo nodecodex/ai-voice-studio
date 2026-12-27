@@ -239,7 +239,8 @@ async def stt_streaming_websocket(websocket: WebSocket) -> None:
     source_mode = "server_mic"
     active = False
     paused = False
-    pump_task: asyncio.Task | None = None
+    level_task: asyncio.Task | None = None
+    stt_task: asyncio.Task | None = None
 
     async def send_json(payload: dict) -> None:
         try:
@@ -247,31 +248,41 @@ async def stt_streaming_websocket(websocket: WebSocket) -> None:
         except Exception:
             pass
 
-    async def pump_server_mic() -> None:
+    async def pump_levels() -> None:
         nonlocal active
         try:
             while active:
-                await asyncio.sleep(0.12)
-                if paused or orchestrator is None:
+                await asyncio.sleep(0.06)
+                if paused:
                     continue
                 snap = stt.capture.get_snapshot()
                 if snap.state == "error":
                     await send_json({"type": "error", "message": snap.error_message or "Microphone disconnected."})
                     active = False
                     break
-                pcm = stt.capture.drain_audio()
                 await send_json(
                     {
                         "type": "level",
                         "rms": snap.rms_level,
                         "db": snap.db_level,
                         "duration_sec": snap.duration_sec,
-                        "is_speaking": orchestrator.vad.is_speaking,
+                        "is_speaking": orchestrator.vad.is_speaking if orchestrator is not None else False,
                     }
                 )
+        except asyncio.CancelledError:
+            return
+
+    async def pump_stt_audio() -> None:
+        try:
+            while active:
+                await asyncio.sleep(0.1)
+                if paused or orchestrator is None:
+                    continue
+                pcm = stt.capture.drain_audio()
                 if pcm.size == 0:
                     continue
-                events = await asyncio.to_thread(orchestrator.process_chunk, pcm)
+                emit_partials = pcm.size <= 48000
+                events = await asyncio.to_thread(orchestrator.process_chunk, pcm, emit_partials=emit_partials)
                 for ev in events:
                     await send_json(ev.__dict__)
         except asyncio.CancelledError:
@@ -317,9 +328,11 @@ async def stt_streaming_websocket(websocket: WebSocket) -> None:
 
             ctype = cmd.get("type")
             if ctype == "start":
-                if pump_task is not None:
-                    pump_task.cancel()
-                    pump_task = None
+                for t in (level_task, stt_task):
+                    if t is not None:
+                        t.cancel()
+                level_task = None
+                stt_task = None
                 if source_mode == "server_mic":
                     stt.capture.stop(clear_buffer=True)
 
@@ -344,12 +357,14 @@ async def stt_streaming_websocket(websocket: WebSocket) -> None:
                 active = True
 
                 if source_mode == "server_mic":
+                    gain = float(cmd.get("mic_sensitivity") or 1.0)
                     try:
-                        snap = stt.capture.start(device_index=cmd.get("device_index"))
+                        snap = stt.capture.start(device_index=cmd.get("device_index"), gain=gain)
                     except MicrophoneError as exc:
                         active = False
                         await send_json({"type": "error", "message": str(exc)})
                         continue
+                    _, dev_used, compute_used = stt.engine.get_active_info()
                     await send_json(
                         {
                             "type": "state",
@@ -357,11 +372,24 @@ async def stt_streaming_websocket(websocket: WebSocket) -> None:
                             "model_id": model_id,
                             "source": source_mode,
                             "device_name": snap.device_name,
+                            "device_used": dev_used,
+                            "compute_type": compute_used,
                         }
                     )
-                    pump_task = asyncio.create_task(pump_server_mic())
+                    level_task = asyncio.create_task(pump_levels())
+                    stt_task = asyncio.create_task(pump_stt_audio())
                 else:
-                    await send_json({"type": "state", "state": "listening", "model_id": model_id, "source": source_mode})
+                    _, dev_used, compute_used = stt.engine.get_active_info()
+                    await send_json(
+                        {
+                            "type": "state",
+                            "state": "listening",
+                            "model_id": model_id,
+                            "source": source_mode,
+                            "device_used": dev_used,
+                            "compute_type": compute_used,
+                        }
+                    )
 
             elif ctype == "pause" and active:
                 paused = True
@@ -378,9 +406,11 @@ async def stt_streaming_websocket(websocket: WebSocket) -> None:
             elif ctype == "cancel":
                 active = False
                 paused = False
-                if pump_task is not None:
-                    pump_task.cancel()
-                    pump_task = None
+                for t in (level_task, stt_task):
+                    if t is not None:
+                        t.cancel()
+                level_task = None
+                stt_task = None
                 if source_mode == "server_mic":
                     stt.capture.stop(clear_buffer=True)
                 orchestrator = None
@@ -389,9 +419,11 @@ async def stt_streaming_websocket(websocket: WebSocket) -> None:
             elif ctype == "stop":
                 active = False
                 paused = False
-                if pump_task is not None:
-                    pump_task.cancel()
-                    pump_task = None
+                for t in (level_task, stt_task):
+                    if t is not None:
+                        t.cancel()
+                level_task = None
+                stt_task = None
                 await send_json({"type": "state", "state": "processing"})
                 tail = np.empty(0, dtype=np.float32)
                 if source_mode == "server_mic":
@@ -417,8 +449,9 @@ async def stt_streaming_websocket(websocket: WebSocket) -> None:
     except WebSocketDisconnect:
         pass
     finally:
-        if pump_task is not None:
-            pump_task.cancel()
+        for t in (level_task, stt_task):
+            if t is not None:
+                t.cancel()
         if source_mode == "server_mic":
             stt.capture.stop(clear_buffer=True)
 

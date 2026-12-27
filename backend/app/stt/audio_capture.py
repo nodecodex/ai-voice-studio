@@ -57,6 +57,8 @@ class MicrophoneCaptureService:
         self._state = "idle"
         self._device_index: int | None = None
         self._device_name: str | None = None
+        self._stream_sample_rate: int = sample_rate
+        self._gain: float = 1.0
         self._buffer: deque[np.ndarray] = deque()
         self._buffered_samples = 0
         self._total_samples_captured = 0
@@ -72,7 +74,11 @@ class MicrophoneCaptureService:
             import sounddevice as sd  # type: ignore
 
             devices = sd.query_devices()
-            default_in = sd.default.device[0] if isinstance(sd.default.device, (tuple, list)) else sd.default.device
+            raw_default = sd.default.device
+            try:
+                default_in = int(raw_default[0]) if raw_default is not None else -1
+            except (TypeError, IndexError, ValueError):
+                default_in = -1
         except Exception as exc:
             logger.warning("Failed to query audio input devices", extra={"error": str(exc)})
             return []
@@ -88,7 +94,7 @@ class MicrophoneCaptureService:
                     name=str(dev.get("name", f"Input Device {idx}")),
                     max_input_channels=ch,
                     default_samplerate=float(dev.get("default_samplerate") or 16000.0),
-                    is_default=(idx == default_in),
+                    is_default=(default_in >= 0 and idx == default_in),
                 )
             )
         return result
@@ -103,6 +109,13 @@ class MicrophoneCaptureService:
             return
 
         mono = np.asarray(indata[:, 0] if indata.ndim > 1 else indata, dtype=np.float32).copy()
+        if self._stream_sample_rate != self.sample_rate and mono.size > 1:
+            n_out = max(1, int(round(mono.size * (self.sample_rate / float(self._stream_sample_rate)))))
+            x_old = np.arange(mono.size, dtype=np.float32)
+            x_new = np.linspace(0.0, float(mono.size - 1), n_out, dtype=np.float32)
+            mono = np.interp(x_new, x_old, mono).astype(np.float32)
+        if self._gain != 1.0:
+            mono = np.clip(mono * self._gain, -1.0, 1.0).astype(np.float32)
         rms = float(np.sqrt(np.mean(np.square(mono)))) if mono.size else 0.0
         db = 20.0 * math.log10(max(rms, 1e-4))
 
@@ -124,7 +137,7 @@ class MicrophoneCaptureService:
                 self._state = "error"
                 self._error_message = "Microphone stream stopped unexpectedly (device disconnected?)."
 
-    def start(self, device_index: int | None = None, block_ms: int = 100) -> CaptureSnapshot:
+    def start(self, device_index: int | None = None, block_ms: int = 100, gain: float = 1.0) -> CaptureSnapshot:
         try:
             import sounddevice as sd  # type: ignore
         except ImportError as exc:
@@ -146,30 +159,61 @@ class MicrophoneCaptureService:
             chosen = next((d for d in devices if d.is_default), devices[0])
 
         self.stop(clear_buffer=True)
-        blocksize = max(256, int(self.sample_rate * (block_ms / 1000.0)))
+        clamped_gain = max(0.1, min(3.0, float(gain)))
 
-        try:
-            stream = sd.InputStream(
-                samplerate=self.sample_rate,
-                blocksize=blocksize,
-                device=chosen.index,
-                channels=1,
-                dtype="float32",
-                callback=self._on_audio,
-                finished_callback=self._on_finished,
-            )
-            stream.start()
-        except Exception as exc:
+        stream = None
+        open_sr = self.sample_rate
+        candidate_rates = [self.sample_rate]
+        native_sr = int(round(chosen.default_samplerate or self.sample_rate))
+        if native_sr != self.sample_rate and native_sr >= 8000:
+            candidate_rates.append(native_sr)
+        candidate_channels = [1]
+        if chosen.max_input_channels >= 2:
+            candidate_channels.append(2)
+
+        last_exc: Exception | None = None
+        for sr in candidate_rates:
+            blocksize = max(256, int(sr * (block_ms / 1000.0)))
+            for ch in candidate_channels:
+                try:
+                    self._stream_sample_rate = sr
+                    self._gain = clamped_gain
+                    stream = sd.InputStream(
+                        samplerate=sr,
+                        blocksize=blocksize,
+                        device=chosen.index,
+                        channels=ch,
+                        dtype="float32",
+                        callback=self._on_audio,
+                        finished_callback=self._on_finished,
+                    )
+                    stream.start()
+                    open_sr = sr
+                    break
+                except Exception as exc:
+                    last_exc = exc
+                    stream = None
+            if stream is not None:
+                break
+
+        if stream is None:
             with self._lock:
                 self._state = "error"
-                self._error_message = f"Failed to open microphone '{chosen.name}': {exc}"
-            raise MicrophoneError(self._error_message) from exc
+                self._error_message = f"Failed to open microphone '{chosen.name}': {last_exc}"
+            raise MicrophoneError(self._error_message) from last_exc
+
+        logger.info(
+            "Opened microphone stream",
+            extra={"device_index": chosen.index, "device_name": chosen.name, "stream_sr": open_sr, "gain": clamped_gain},
+        )
 
         with self._lock:
             self._stream = stream
             self._state = "listening"
             self._device_index = chosen.index
             self._device_name = chosen.name
+            self._stream_sample_rate = open_sr
+            self._gain = clamped_gain
             self._buffer.clear()
             self._buffered_samples = 0
             self._total_samples_captured = 0

@@ -84,7 +84,7 @@ class StreamingSessionConfig:
     vad_threshold: float = 0.5
     silence_ms: int = 750
     partial_interval_ms: int = 1100
-    min_partial_audio_ms: int = 600
+    min_partial_audio_ms: int = 900
 
 
 class StreamingSTTOrchestrator:
@@ -181,16 +181,20 @@ class StreamingSTTOrchestrator:
         if (active.size / 16.0) < self.config.min_partial_audio_ms:
             return None
 
-        self._last_partial_at = now
-        # Limit partial window to trailing 10s for low CPU latency
-        window = active[-160000:] if active.size > 160000 else active
-        res = self.engine.transcribe_audio(
-            window,
-            model_id=self.config.model_id,
-            language=self.config.language,
-            custom_vocabulary=self.config.custom_vocabulary,
-            vad_filter=False,
-        )
+        # Limit partial window to trailing 5.5s for snappy live previews on CPU
+        window = active[-88000:] if active.size > 88000 else active
+        try:
+            res = self.engine.transcribe_audio(
+                window,
+                model_id=self.config.model_id,
+                language=self.config.language,
+                custom_vocabulary=self.config.custom_vocabulary,
+                vad_filter=False,
+                is_partial=True,
+            )
+        finally:
+            # Update cooldown *after* inference finishes so CPU transcription never backlogs.
+            self._last_partial_at = time.monotonic()
         text = res.text.strip()
         if not text:
             return None
